@@ -1,0 +1,41 @@
+# escape=`
+# Windows Server 2022 Dockerfile for learningBE (Fastify + TypeScript)
+
+# Stage 1: Build TypeScript into JavaScript
+FROM mcr.microsoft.com/windows/servercore:ltsc2022 AS builder
+SHELL ["powershell", "-Command", "$ErrorActionPreference = 'Stop';"]
+
+# Install Node.js 22 for Windows
+ARG NODE_VERSION=22.12.0
+RUN Invoke-WebRequest -Uri "https://nodejs.org/dist/v$env:NODE_VERSION/node-v$env:NODE_VERSION-win-x64.zip" -OutFile "C:\node.zip"; `
+    Expand-Archive -Path "C:\node.zip" -DestinationPath "C:\"; `
+    Rename-Item -Path "C:\node-v$env:NODE_VERSION-win-x64" -NewName "C:\nodejs"; `
+    Remove-Item "C:\node.zip" -Force
+
+ENV PATH="C:\nodejs;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+
+WORKDIR C:\app
+COPY package.json package-lock.json ./
+RUN npm ci; if ($LASTEXITCODE -ne 0) { exit 1 }
+
+COPY tsconfig.json ./
+COPY src .\src
+RUN npm run build; if ($LASTEXITCODE -ne 0) { exit 1 }
+
+# Stage 2: Production runtime
+FROM mcr.microsoft.com/windows/servercore:ltsc2022 AS runner
+SHELL ["powershell", "-Command", "$ErrorActionPreference = 'Stop';"]
+
+COPY --from=builder C:\nodejs C:\nodejs
+ENV PATH="C:\nodejs;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+ENV NODE_ENV=production
+ENV PORT=4000
+
+WORKDIR C:\app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev; if ($LASTEXITCODE -ne 0) { exit 1 }
+
+COPY --from=builder C:\app\dist .\dist
+
+EXPOSE 4000
+CMD ["node", "dist/server.js"]
