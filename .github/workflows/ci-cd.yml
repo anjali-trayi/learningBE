@@ -6,7 +6,8 @@ on:
       - main
 
 env:
-  IMAGE_NAME: ${{ vars.DOCKER_USERNAME }}/learning-be
+  DOCKER_USER: ${{ vars.DOCKER_USERNAME || 'anjali1851' }}
+  IMAGE_NAME: ${{ vars.DOCKER_USERNAME || 'anjali1851' }}/learning-be
   SERVER_DIR: C:\inetpub\wwwroot\anjaliproject\backend
 
 jobs:
@@ -37,11 +38,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Log in to Docker Hub
-        shell: powershell
-        env:
-          DOCKER_PASS: ${{ secrets.DOCKER_PASSWORD }}
-        run: |
-          $env:DOCKER_PASS | docker login -u "${{ vars.DOCKER_USERNAME }}" --password-stdin
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKER_USER }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Build Windows Image
         shell: powershell
