@@ -1,0 +1,79 @@
+name: LearningBE IIS CI/CD
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  IIS_SITE_PATH: C:\inetpub\wwwroot\anjaliproject\learningBE
+  IIS_APP_POOL: learningBE
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Backend
+        run: npm run build
+
+      - name: Prune Dev Dependencies
+        run: npm prune --omit=dev
+
+      - name: Zip artifact for deployment
+        run: zip -r release.zip dist/ node_modules/ package.json package-lock.json
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: learning-be-iis
+          path: release.zip
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: learning-be-iis
+
+      - name: Unzip artifact
+        run: |
+          unzip release.zip -d release_files
+          rm release.zip
+
+      - name: Copy To Server
+        uses: appleboy/scp-action@master
+        with:
+          host: ${{ vars.IIS_SERVER_HOST }}
+          username: ${{ vars.IIS_SERVER_USERNAME }}
+          password: ${{ secrets.IIS_SERVER_PASSWORD }}
+          source: "release_files/*"
+          strip_components: 1
+          target: ${{ env.IIS_SITE_PATH }}\${{ github.run_id }}
+
+      - name: Deploy to Live & Recycle IIS AppPool
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ vars.IIS_SERVER_HOST }}
+          username: ${{ vars.IIS_SERVER_USERNAME }}
+          password: ${{ secrets.IIS_SERVER_PASSWORD }}
+          script: |
+            if not exist "${{ env.IIS_SITE_PATH }}\live" mkdir "${{ env.IIS_SITE_PATH }}\live"
+            xcopy "${{ env.IIS_SITE_PATH }}\${{ github.run_id }}\." "${{ env.IIS_SITE_PATH }}\live\" /E /C /H /R /K /O /Y
+            rmdir /s /q "${{ env.IIS_SITE_PATH }}\${{ github.run_id }}"
+            %windir%\system32\inetsrv\appcmd.exe recycle apppool /apppool.name:"${{ env.IIS_APP_POOL }}"
